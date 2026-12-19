@@ -24,6 +24,7 @@ import org.eclipse.wst.server.core.IModule;
 import org.eclipse.wst.server.core.IServerWorkingCopy;
 
 import com.ibm.ws.st.core.internal.PromptHandler.AbstractPrompt;
+import com.ibm.ws.st.core.internal.config.ModuleConfiguration;
 
 /**
  * A prompt for one or more applications that are out of sync with serve configuration.
@@ -67,9 +68,10 @@ public class OutOfSyncApplicationPrompt extends AbstractPrompt implements IPromp
         moduleMap.clear();
         appNames.clear();
 
+        ModuleConfiguration config = new ModuleConfiguration(() -> wsBehaviour.getWebSphereServer().getServerInfo());
         for (IModule[] module : publishedModules) {
             if (!module[0].isExternal()) {
-                final OutOfSyncModuleInfo info = wsBehaviour.checkModuleConfigOutOfSync(module[0]);
+                final OutOfSyncModuleInfo info = wsBehaviour.checkModuleConfigOutOfSync(module[0], config);
                 if (info != null) {
                     addAppIssue(info, module[0]);
                 }

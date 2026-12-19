@@ -83,6 +83,7 @@ import com.ibm.ws.st.core.internal.config.ConfigVarsUtils;
 import com.ibm.ws.st.core.internal.config.ConfigurationFile;
 import com.ibm.ws.st.core.internal.config.ConfigurationFile.Application;
 import com.ibm.ws.st.core.internal.config.ConfigurationIncludeFilter;
+import com.ibm.ws.st.core.internal.config.ModuleConfiguration;
 import com.ibm.ws.st.core.internal.config.JVMOptions;
 import com.ibm.ws.st.core.internal.jmx.JMXConnection;
 import com.ibm.ws.st.core.internal.launch.LibertyRemoteUtilityExecutionDelegate;
@@ -2025,6 +2026,10 @@ public class WebSphereServerBehaviour extends ServerBehaviourDelegate implements
     }
 
     public OutOfSyncModuleInfo checkModuleConfigOutOfSync(IModule module) {
+        return checkModuleConfigOutOfSync(module, null);
+    }
+
+    OutOfSyncModuleInfo checkModuleConfigOutOfSync(IModule module, ModuleConfiguration config) {
         if (module == null) {
             return null;
         }
@@ -2036,7 +2041,7 @@ public class WebSphereServerBehaviour extends ServerBehaviourDelegate implements
         ServerExtensionWrapper[] extensions = getWebSphereServer().getServerExtensions();
         for (ServerExtensionWrapper se : extensions) {
             if (se.supportsApplicationType(module.getModuleType())) {
-                OutOfSyncModuleInfo info = se.checkModuleConfigOutOfSync(module);
+                OutOfSyncModuleInfo info = se.checkModuleConfigOutOfSync(module, config);
                 if (info != null) {
                     return info;
                 }

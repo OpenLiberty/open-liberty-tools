@@ -471,6 +471,10 @@ public class ConfigurationFile implements IAdaptable, IConfigurationElement {
      * configuration.
      */
     public boolean hasOutOfSyncLocalIncludes() {
+        return hasOutOfSyncLocalIncludes(null);
+    }
+
+    public boolean hasOutOfSyncLocalIncludes(URI canonicalServers) {
         synchronized (configLock) {
             Collection<ConfigurationFile> includes = getIncludes().values();
             for (ConfigurationFile config : includes) {
@@ -491,7 +495,7 @@ public class ConfigurationFile implements IAdaptable, IConfigurationElement {
             }
 
             // Check if any config dropins have been added or removed
-            if (hasOutOfSyncDropins())
+            if (hasOutOfSyncDropins(canonicalServers))
                 return true;
 
             return false;
@@ -779,6 +783,10 @@ public class ConfigurationFile implements IAdaptable, IConfigurationElement {
     }
 
     public Application[] getApplications() {
+        return getApplications(new ConfigUtils.Resolution());
+    }
+
+    Application[] getApplications(ConfigUtils.Resolution resolution) {
         // RTC 154074 - Make sure that we wait if we are in the process of
         // adding an application to the configuration file. The configLock
         // would be owned by the thread that is updating the configuration
@@ -790,7 +798,7 @@ public class ConfigurationFile implements IAdaptable, IConfigurationElement {
         Map<String, Boolean> appLabelMap = getAppLabelMap();
         synchronized (configLock) {
             for (String appLabel : ServerExtensionWrapper.getAllApplicationElements()) {
-                List<Element> elements = ConfigUtils.getResolvedElements(getDocument(), getURI(), server, getUserDirectory(), appLabel, Constants.FACTORY_ID);
+                List<Element> elements = ConfigUtils.getResolvedElements(getDocument(), getURI(), server, getUserDirectory(), appLabel, Constants.FACTORY_ID, false, resolution);
                 for (Element appElem : elements) {
                     Application app = createApplication(appElem, appLabel, appLabelMap);
                     list.add(app);
@@ -1183,9 +1191,13 @@ public class ConfigurationFile implements IAdaptable, IConfigurationElement {
     }
 
     public String[] getSharedLibraryIds() {
+        return getSharedLibraryIds(new ConfigUtils.Resolution());
+    }
+
+    String[] getSharedLibraryIds(ConfigUtils.Resolution resolution) {
         final List<String> idList = new ArrayList<String>();
 
-        List<Element> elements = ConfigUtils.getResolvedElements(getDocument(), getURI(), server, getUserDirectory(), Constants.LIBRARY, Constants.INSTANCE_ID);
+        List<Element> elements = ConfigUtils.getResolvedElements(getDocument(), getURI(), server, getUserDirectory(), Constants.LIBRARY, Constants.INSTANCE_ID, false, resolution);
         for (Element elem : elements) {
             String value = elem.getAttribute(Constants.INSTANCE_ID);
             if (value != null && !value.isEmpty()) {
@@ -1733,8 +1745,8 @@ public class ConfigurationFile implements IAdaptable, IConfigurationElement {
         }
     }
 
-    private boolean hasOutOfSyncDropins() {
-        if (server == null || !isConfigRoot())
+    private boolean hasOutOfSyncDropins(URI canonicalServers) {
+        if (server == null || !isConfigRoot(canonicalServers))
             return false;
         List<File> dropins = getDropinFiles(server.getConfigDefaultDropinsPath());
         if (checkDropins(defaultDropins, dropins))
@@ -2213,10 +2225,16 @@ public class ConfigurationFile implements IAdaptable, IConfigurationElement {
     }
 
     public boolean isConfigRoot() {
+        return isConfigRoot(null);
+    }
+
+    private boolean isConfigRoot(URI canonicalServers) {
         // Check if the uri is a config root file
         if (uri == null || userDir == null)
             return false;
-        URI relative = URIUtil.canonicalRelativize(userDir.getServersPath().toFile().toURI(), uri);
+        if (canonicalServers == null)
+            canonicalServers = URIUtil.getCanonicalURI(userDir.getServersPath().toFile().toURI());
+        URI relative = canonicalServers.relativize(URIUtil.getCanonicalURI(uri));
         if (relative.isAbsolute()) {
             return false;
         }

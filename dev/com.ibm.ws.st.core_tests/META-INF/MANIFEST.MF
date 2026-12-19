@@ -80,6 +80,7 @@ Import-Package: com.ibm.ws.st.common.core.ext.internal,
  org.eclipse.wst.xml.core.internal.contentmodel,
  org.hamcrest.core,
  org.junit,
+ org.junit.rules,
  org.junit.runner,
  org.junit.runners,
  org.osgi.framework;version="[1.5.0,2.0.0)"

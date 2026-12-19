@@ -12,7 +12,6 @@ package com.ibm.ws.st.jee.core.internal;
 
 import java.net.URL;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -48,6 +47,7 @@ import com.ibm.ws.st.core.internal.WebSphereServerInfo;
 import com.ibm.ws.st.core.internal.config.ConfigurationFile;
 import com.ibm.ws.st.core.internal.config.ConfigurationFile.Application;
 import com.ibm.ws.st.core.internal.config.ConfigurationFile.LibRef;
+import com.ibm.ws.st.core.internal.config.ModuleConfiguration;
 
 @SuppressWarnings("restriction")
 public class JEEServerExtension extends ServerExtension {
@@ -532,9 +532,10 @@ public class JEEServerExtension extends ServerExtension {
 
     @Override
     public OutOfSyncModuleInfo checkModuleConfigOutOfSync(IModule module) {
-        OutOfSyncModuleInfo info = super.checkModuleConfigOutOfSync(module);
-        if (info != null)
-            return info;
+        ModuleConfiguration config = getModuleConfiguration();
+        Application matchedApp = config.getApplication(module.getName());
+        if (matchedApp == null)
+            return new OutOfSyncModuleInfo(OutOfSyncModuleInfo.Type.APP_ENTRY_MISSING);
 
         final List<LibRef> addRefs = new ArrayList<LibRef>(2);
         final List<LibRef> removeRefs = new ArrayList<LibRef>(2);
@@ -542,28 +543,9 @@ public class JEEServerExtension extends ServerExtension {
         boolean apiVisibilityMismatch = false;
         String apiVisibility = null;
         if (isSharedLibUsed(module)) {
-            final ConfigurationFile configFile = getConfiguration();
-            Application[] apps = configFile.getApplications();
-            Application matchedApp = null;
-            for (Application app : apps) {
-                if (app.getName().equals(module.getName())) {
-                    matchedApp = app;
-                    break;
-                }
-            }
-
-            // Should not happen, because it would have been caught by
-            // the call to super.checkModuleConfigOutOfSync.
-            if (matchedApp == null) {
-                if (Trace.ENABLED)
-                    Trace.trace(Trace.WARNING, "Could not find a matching application " + module.getName(), null);
-                return null;
-            }
-
             SharedLibRefInfo settings = SharedLibertyUtils.getSharedLibRefInfo(module.getProject());
             List<LibRef> moduleLibRefs = settings.getLibRefs();
             List<LibRef> appLibRefs = matchedApp.getSharedLibRefs();
-            List<String> configSharedLibIds = idArrayToList(configFile.getSharedLibraryIds());
 
             EnumSet<APIVisibility> matchedAppAPIVisibility = matchedApp.getAPIVisibility();
             EnumSet<APIVisibility> settingsAPIVisibility = APIVisibility.getAPIVisibilityFromProperties(settings);
@@ -587,7 +569,7 @@ public class JEEServerExtension extends ServerExtension {
                         if (ref.type != moduleLibRefs.get(index).type) {
                             changeRefs.add(ref);
                         }
-                    } else if (!configSharedLibIds.contains(ref.id)) {
+                    } else if (!config.hasSharedLibrary(ref.id)) {
                         removeRefs.add(ref);
                     }
                 }
@@ -598,19 +580,6 @@ public class JEEServerExtension extends ServerExtension {
             return null;
 
         return new OutOfSyncModuleLibRefInfo(refListToString(addRefs), refListToString(removeRefs), refListToString(changeRefs), apiVisibility);
-    }
-
-    private List<String> idArrayToList(String[] ids) {
-        if (ids == null) {
-            return Collections.emptyList();
-        }
-
-        List<String> idList = new ArrayList<String>(ids.length);
-        for (String id : ids) {
-            idList.add(id);
-        }
-
-        return idList;
     }
 
     private boolean isSharedLibUsed(IModule module) {

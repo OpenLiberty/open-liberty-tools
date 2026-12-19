@@ -29,6 +29,7 @@ import org.eclipse.core.runtime.Status;
 import org.eclipse.wst.server.core.IModule;
 import org.eclipse.wst.server.core.IModuleType;
 
+import com.ibm.ws.st.core.internal.config.ModuleConfiguration;
 import com.ibm.ws.st.core.internal.jmx.JMXConnection;
 
 public class ServerExtensionWrapper {
@@ -51,6 +52,9 @@ public class ServerExtensionWrapper {
     private final String[] applicationElements;
     private static final HashMap<String, String> applicationElementToTypeMap = new HashMap<String, String>(6);
     private ServerExtension delegate;
+    // Preserve the single-argument extension callback, including overrides that
+    // call super. The same wrapper can be used by concurrent validation jobs.
+    private final ThreadLocal<ModuleConfiguration> moduleCheck = new ThreadLocal<>();
     private ApplicationPublisher publishDelegate;
     private WebSphereServer server;
     private WebSphereServerBehaviour servBehaviour;
@@ -423,12 +427,28 @@ public class ServerExtensionWrapper {
     }
 
     public OutOfSyncModuleInfo checkModuleConfigOutOfSync(IModule module) {
+        return checkModuleConfigOutOfSync(module, null);
+    }
+
+    ModuleConfiguration getModuleConfiguration() {
+        ModuleConfiguration current = moduleCheck.get();
+        return current != null ? current : new ModuleConfiguration(this::getWebSphereServerInfo);
+    }
+
+    OutOfSyncModuleInfo checkModuleConfigOutOfSync(IModule module, ModuleConfiguration config) {
+        ModuleConfiguration previous = moduleCheck.get();
         try {
+            moduleCheck.set(config);
             return getDelegate().checkModuleConfigOutOfSync(module);
         } catch (Throwable t) {
             if (Trace.ENABLED) {
                 Trace.trace(Trace.WARNING, "Exception in checkModuleConfigOutOfSync() for " + module.getName(), t);
             }
+        } finally {
+            if (previous == null)
+                moduleCheck.remove();
+            else
+                moduleCheck.set(previous);
         }
         return null;
     }

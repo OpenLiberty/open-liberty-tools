@@ -21,6 +21,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -90,6 +91,7 @@ import com.ibm.ws.st.core.internal.URIUtil;
 import com.ibm.ws.st.core.internal.UserDirectory;
 import com.ibm.ws.st.core.internal.WebSphereRuntime;
 import com.ibm.ws.st.core.internal.WebSphereServerInfo;
+import com.ibm.ws.st.core.internal.WebSphereServerInfo.ConfigurationSnapshot;
 import com.ibm.ws.st.core.internal.WebSphereUtil;
 
 /**
@@ -740,7 +742,7 @@ public class ConfigUtils {
         final URI includeURI = resolve(uri, mappedLocation != null ? mappedLocation : location, serverInfo, userDir);
         // We process the include configuration, if the URI exists and we have not seen it before
         if (includeURI != null && !includeFilter.contains(includeURI) && new File(includeURI).exists()) {
-            final Document document = getDOM(includeURI, userDir.getWebSphereRuntime());
+            final Document document = getDOM(includeURI, userDir.getWebSphereRuntime(), varsContext.resolution);
             if (document != null) {
                 // Get the onConflict setting for the include and save it in the varsContext
                 String attrValue = DOMUtils.getAttributeValue(elem, Constants.ONCONFLICT_ATTRIBUTE);
@@ -754,7 +756,7 @@ public class ConfigUtils {
                 includeFilter.push(includeURI);
                 ConfigurationFile configFile = null;
                 if (serverInfo != null) {
-                    configFile = serverInfo.getConfigurationFileFromURI(includeURI);
+                    configFile = varsContext.resolution.lookup(serverInfo, includeURI);
                 }
                 getVariables(configFile, document, includeURI, serverInfo, userDir, vars, includeFilter, varsContext);
                 includeFilter.pop();
@@ -771,6 +773,7 @@ public class ConfigUtils {
     }
 
     private static class VarsContext {
+        private final Resolution resolution = new Resolution();
 
         // Keep track of the stack of on conflict settings for each include - only ignore counts
         // for variables since replace and merge will behave the same way
@@ -874,6 +877,10 @@ public class ConfigUtils {
     }
 
     public static Document getDOM(URI uri, WebSphereRuntime runtime) {
+        return getDOM(uri, runtime, null);
+    }
+
+    private static Document getDOM(URI uri, WebSphereRuntime runtime, Resolution resolution) {
         WebSphereServerInfo[] servers = null;
         if (runtime != null) {
             List<WebSphereServerInfo> serverList = runtime.getWebSphereServerInfos();
@@ -883,7 +890,7 @@ public class ConfigUtils {
         }
 
         for (WebSphereServerInfo server : servers) {
-            final ConfigurationFile configFile = server.getConfigurationFileFromURI(uri);
+            final ConfigurationFile configFile = resolution == null ? server.getConfigurationFileFromURI(uri) : resolution.lookup(server, uri);
             if (configFile != null)
                 return configFile.getDomDocument();
         }
@@ -1420,8 +1427,27 @@ public class ConfigUtils {
      */
     public static List<Element> getResolvedElements(Document doc, URI uri, WebSphereServerInfo serverInfo, UserDirectory userDir, String elementName, String idAttr,
                                                     boolean saveLocations) {
+        return getResolvedElements(doc, uri, serverInfo, userDir, elementName, idAttr, saveLocations, new Resolution());
+    }
+
+    // One lookup per server, including servers searched for explicit includes.
+    // Each element type still needs its own include filter and merge document.
+    static final class Resolution {
+        private final Map<WebSphereServerInfo, ConfigurationSnapshot> snapshots = new IdentityHashMap<>();
+
+        ConfigurationSnapshot snapshot(WebSphereServerInfo server) {
+            return snapshots.computeIfAbsent(server, WebSphereServerInfo::getConfigurationSnapshot);
+        }
+
+        ConfigurationFile lookup(WebSphereServerInfo server, URI uri) {
+            return snapshot(server).get(uri);
+        }
+    }
+
+    static List<Element> getResolvedElements(Document doc, URI uri, WebSphereServerInfo serverInfo, UserDirectory userDir, String elementName, String idAttr,
+                                             boolean saveLocations, Resolution resolution) {
         ConfigurationIncludeFilter includeFilter = new ConfigurationIncludeFilter();
-        Document resultDoc = getResolvedElements(doc, uri, serverInfo, userDir, elementName, idAttr, includeFilter, saveLocations);
+        Document resultDoc = getResolvedElements(doc, uri, serverInfo, userDir, elementName, idAttr, includeFilter, saveLocations, resolution);
         List<Element> elems = new ArrayList<Element>();
         if (resultDoc != null) {
             Element resultRoot = resultDoc.getDocumentElement();
@@ -1436,8 +1462,7 @@ public class ConfigUtils {
     private static final UserDataHandler docLocationDataHandler = new DocLocationDataHandler();
 
     private static Document getResolvedElements(Document doc, URI uri, WebSphereServerInfo serverInfo, UserDirectory userDir, String elementName, String idAttr,
-                                                IncludeFilter includeFilter,
-                                                boolean saveLocations) {
+                                                IncludeFilter includeFilter, boolean saveLocations, Resolution resolution) {
         // If we have seen the configuration file before, simply return
         if (!includeFilter.accept(uri)) {
             return null;
@@ -1451,12 +1476,12 @@ public class ConfigUtils {
 
         ConfigurationFile configFile = null;
         if (serverInfo != null && uri != null) {
-            configFile = serverInfo.getConfigurationFileFromURI(uri);
+            configFile = resolution.lookup(serverInfo, uri);
         }
 
         if (configFile != null) {
             for (ConfigurationFile dropin : configFile.getDefaultDropins()) {
-                Document dropinsDoc = getResolvedElements(dropin.getDomDocument(), dropin.getURI(), serverInfo, userDir, elementName, idAttr, includeFilter, saveLocations);
+                Document dropinsDoc = getResolvedElements(dropin.getDomDocument(), dropin.getURI(), serverInfo, userDir, elementName, idAttr, includeFilter, saveLocations, resolution);
                 // Always merge dropins
                 if (dropinsDoc != null)
                     mergeDocs(mainDoc, dropinsDoc, elementName, idAttr, IncludeConflictResolution.MERGE, dropin.getURI(), saveLocations);
@@ -1471,10 +1496,10 @@ public class ConfigUtils {
                 URI includeURI = resolve(uri, location, serverInfo, userDir);
                 if (includeURI == null || !(new File(includeURI)).exists())
                     continue;
-                final Document includeDoc = getDOM(includeURI, userDir != null ? userDir.getWebSphereRuntime() : null);
+                final Document includeDoc = getDOM(includeURI, userDir != null ? userDir.getWebSphereRuntime() : null, resolution);
                 if (includeDoc == null)
                     continue;
-                Document mergeDoc = getResolvedElements(includeDoc, includeURI, serverInfo, userDir, elementName, idAttr, includeFilter, saveLocations);
+                Document mergeDoc = getResolvedElements(includeDoc, includeURI, serverInfo, userDir, elementName, idAttr, includeFilter, saveLocations, resolution);
                 if (mergeDoc != null) {
                     String onConflict = elem.getAttribute(Constants.ONCONFLICT_ATTRIBUTE);
                     mergeDocs(mainDoc, mergeDoc, elementName, idAttr, IncludeConflictResolution.getConflictResolution(onConflict), includeURI, saveLocations);
@@ -1495,7 +1520,7 @@ public class ConfigUtils {
 
         if (configFile != null) {
             for (ConfigurationFile dropin : configFile.getOverrideDropins()) {
-                Document dropinsDoc = getResolvedElements(dropin.getDomDocument(), dropin.getURI(), serverInfo, userDir, elementName, idAttr, includeFilter, saveLocations);
+                Document dropinsDoc = getResolvedElements(dropin.getDomDocument(), dropin.getURI(), serverInfo, userDir, elementName, idAttr, includeFilter, saveLocations, resolution);
                 // Always merge dropins
                 if (dropinsDoc != null)
                     mergeDocs(mainDoc, dropinsDoc, elementName, idAttr, IncludeConflictResolution.MERGE, dropin.getURI(), saveLocations);

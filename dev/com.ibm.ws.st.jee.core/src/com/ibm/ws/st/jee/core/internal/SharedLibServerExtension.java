@@ -138,15 +138,9 @@ public class SharedLibServerExtension extends ServerExtension {
     @Override
     public OutOfSyncModuleInfo checkModuleConfigOutOfSync(IModule module) {
         if (SharedLibertyUtils.isSharedLibrary(module)) {
-            final ConfigurationFile configFile = getConfiguration();
-            final String[] ids = configFile.getSharedLibraryIds();
             final String sharedLibId = SharedLibertyUtils.getUtilPrjSharedLibInfo(module.getProject()).getLibId();
-            for (String id : ids) {
-                if (id.equals(sharedLibId)) {
-                    return null;
-                }
-            }
-            return new OutOfSyncModuleInfo(OutOfSyncModuleInfo.Type.SHARED_LIB_ENTRY_MISSING);
+            if (!getModuleConfiguration().hasSharedLibrary(sharedLibId))
+                return new OutOfSyncModuleInfo(OutOfSyncModuleInfo.Type.SHARED_LIB_ENTRY_MISSING);
         }
         return null;
     }

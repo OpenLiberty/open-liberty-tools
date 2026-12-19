@@ -263,8 +263,9 @@ public class WebSphereServerInfo implements IMetadataGenerator {
                 return false;
 
             Collection<ConfigurationFile> files = map.values();
+            URI servers = URIUtil.getCanonicalURI(userDir.getServersPath().toFile().toURI());
             for (ConfigurationFile file : files) {
-                if (file.hasChanged() || file.hasOutOfSyncLocalIncludes())
+                if (file.hasChanged() || file.hasOutOfSyncLocalIncludes(servers))
                     return true;
             }
             return false;
@@ -451,12 +452,43 @@ public class WebSphereServerInfo implements IMetadataGenerator {
     public ConfigurationFile getConfigurationFileFromURI(URI uri) {
         synchronized (infoLock) {
             updateConfigurationCache();
-            ConfigurationFile cf = map.get(uri);
-            if (cf == null) {
-                cf = map.get(URIUtil.getCanonicalURI(uri));
-            }
-            return cf;
+            return lookup(map, uri);
         }
+    }
+
+    /**
+     * Validate once for a single configuration traversal. Refresh replaces the
+     * map, so subsequent lookups keep the same file index without holding
+     * infoLock while reading DOMs. The files themselves retain their own locks.
+     */
+    public ConfigurationSnapshot getConfigurationSnapshot() {
+        synchronized (infoLock) {
+            updateConfigurationCache();
+            return new ConfigurationSnapshot(file, map);
+        }
+    }
+
+    public static final class ConfigurationSnapshot {
+        private final ConfigurationFile root;
+        private final Map<URI, ConfigurationFile> files;
+
+        private ConfigurationSnapshot(ConfigurationFile root, Map<URI, ConfigurationFile> files) {
+            this.root = root;
+            this.files = files;
+        }
+
+        public ConfigurationFile getRoot() {
+            return root;
+        }
+
+        public ConfigurationFile get(URI uri) {
+            return lookup(files, uri);
+        }
+    }
+
+    private static ConfigurationFile lookup(Map<URI, ConfigurationFile> files, URI uri) {
+        ConfigurationFile cf = files.get(uri);
+        return cf != null ? cf : files.get(URIUtil.getCanonicalURI(uri));
     }
 
     /**
