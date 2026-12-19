@@ -28,6 +28,7 @@ import org.eclipse.wst.server.core.model.ServerDelegate;
 
 import com.ibm.ws.st.core.internal.config.ConfigurationFile;
 import com.ibm.ws.st.core.internal.config.ConfigurationFile.Application;
+import com.ibm.ws.st.core.internal.config.ModuleConfiguration;
 
 /**
  * Extension for downstream plugins to add support for new module types.
@@ -126,14 +127,14 @@ public abstract class ServerExtension {
         return true;
     }
 
+    /** Only for use during the current module synchronization callback. */
+    protected final ModuleConfiguration getModuleConfiguration() {
+        return wrapper.getModuleConfiguration();
+    }
+
     public OutOfSyncModuleInfo checkModuleConfigOutOfSync(IModule module) {
-        final ConfigurationFile configFile = getConfiguration();
-        final Application[] apps = configFile.getApplications();
-        for (Application app : apps) {
-            if (app.getName().equals(module.getName())) {
-                return null;
-            }
-        }
+        if (getModuleConfiguration().getApplication(module.getName()) != null)
+            return null;
         return new OutOfSyncModuleInfo(OutOfSyncModuleInfo.Type.APP_ENTRY_MISSING);
     }
 
